@@ -20,7 +20,7 @@ MediDock 把两条实测能跑通的链路合成一个入口：
 ## 60 秒上手
 
 ```bash
-git clone <你的仓库地址> mediadock
+git clone https://github.com/guc370686-ai/mediadock.git mediadock
 cd mediadock
 python mediadock.py setup       # 首次装依赖，之后不用再跑
 ```
