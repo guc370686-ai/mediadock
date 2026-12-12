@@ -3,10 +3,10 @@ name: "guc-mediadock"
 display_name: "MediaDock 全能下载坞"
 display_name_en: "MediaDock Universal Downloader"
 description: "给链接就把公开文件存到本地：公开视频、公开音频、歌单整理、直链文件。当用户说下载视频、找首歌、整理歌单、把链接存下来，或给出任何公开的视频或音频链接时使用。"
-description_zh: "把一条链接变成能用的本地文件。做自媒体素材归档、公开视频收藏、直链文件下载、个人曲库整理，不必为每种站点装一个工具、记一套命令。丢链接或说句话，它自己选引擎、自动命名、自动归档：1800+ 公开视频站点，公开音源与歌单批量整理，FLAC 与封面歌词一并入库，重复文件自动去重。换台电脑一条命令就绪。只处理公开可访问内容，付费及版权受限资源不支持。"
-description_en: "Turn a link into a local file. Archive public videos, save direct-link files, and organize personal media libraries without installing one tool per site. Paste a link or just say what you need: it picks the engine, names the file, and files it away. 1800+ public video sites, public sources and playlists in bulk, FLAC with cover art and lyrics, automatic dedup. One command to set up on any machine. Only publicly accessible content; paid or rights-restricted resources are not supported."
-examples_zh: ["下载这个B站视频 https://www.bilibili.com/video/BVxxx", "把这个直链 PDF 存到本地 https://example.com/report.pdf", "把这个公开歌单里能访问的部分整理到曲库"]
-examples_en: ["Download this Bilibili video", "Save this direct-link PDF locally", "Organize the accessible parts of this public playlist"]
+description_zh: "丢链接或歌名就把公开文件存到本地。1800+ 视频站、11 类公开音源、歌单批量、任意直链文件；真 FLAC 加封面歌词自动归档，重复文件自动去重。换台电脑一条命令就能用。只处理公开可访问内容，不碰付费与版权受限资源。"
+description_en: "Paste a link or a song name and save public files locally. 1800+ video sites, 11 public source types, bulk playlists and any direct link. Real FLAC with cover art and lyrics, automatic dedup. One command to set up on any machine. Only publicly accessible content; no paid or rights-restricted resources."
+examples_zh: ["下载这个B站视频 https://www.bilibili.com/video/BVxxx", "找一首公开音源的歌存成 FLAC", "把这个公开歌单里能访问的整理到曲库"]
+examples_en: ["Download this Bilibili video", "Save a song from a public source as FLAC", "Organize the accessible tracks of this public playlist"]
 version: 1.0.0
 author: "guc370686-ai"
 ---
