@@ -29,11 +29,11 @@ FM = '''---
 name: "guc-mediadock"
 display_name: "MediaDock 全能下载坞"
 display_name_en: "MediaDock Universal Downloader"
-description: "给链接或歌名就能下载：视频平台下视频、音乐平台下无损音乐、歌单批量下、直链文件直接下。当用户说下载视频、下首歌、无损音乐、扒歌单、把链接存下来，或甩来任何视频或音乐链接时使用。"
-description_zh: "丢链接或歌名就自动下载。1800+ 视频站、11 个无损音源、歌单批量、任意直链文件。真 FLAC，自动去重，换台电脑一条命令就能用。"
-description_en: "Paste a link or a song name and download. 1800+ video sites, 11 lossless music sources, playlists and direct files. Real FLAC, auto dedup."
-examples_zh: ["下载这个B站视频 https://www.bilibili.com/video/BVxxx", "帮我下孙燕姿的《绿光》无损版", "把这个网易云歌单前20首下了"]
-examples_en: ["Download this Bilibili video", "Get a lossless copy of a song", "Download the first 20 tracks of this playlist"]
+description: "给链接就把公开文件存到本地：公开视频、公开音频、歌单整理、直链文件。当用户说下载视频、找首歌、整理歌单、把链接存下来，或给出任何公开的视频或音频链接时使用。"
+description_zh: "把一条链接变成能用的本地文件。做自媒体素材归档、公开视频收藏、直链文件下载、个人曲库整理，不必为每种站点装一个工具、记一套命令。丢链接或说句话，它自己选引擎、自动命名、自动归档：1800+ 公开视频站点，公开音源与歌单批量整理，FLAC 与封面歌词一并入库，重复文件自动去重。换台电脑一条命令就绪。只处理公开可访问内容，付费及版权受限资源不支持。"
+description_en: "Turn a link into a local file. Archive public videos, save direct-link files, and organize personal media libraries without installing one tool per site. Paste a link or just say what you need: it picks the engine, names the file, and files it away. 1800+ public video sites, public sources and playlists in bulk, FLAC with cover art and lyrics, automatic dedup. One command to set up on any machine. Only publicly accessible content; paid or rights-restricted resources are not supported."
+examples_zh: ["下载这个B站视频 https://www.bilibili.com/video/BVxxx", "把这个直链 PDF 存到本地 https://example.com/report.pdf", "把这个公开歌单里能访问的部分整理到曲库"]
+examples_en: ["Download this Bilibili video", "Save this direct-link PDF locally", "Organize the accessible parts of this public playlist"]
 version: {version}
 author: "guc370686-ai"
 ---
@@ -142,9 +142,13 @@ def validate() -> None:
         assert len([x for x in mm.group(1).split(",") if x.strip()]) <= 3, f"{key} 超过 3 条"
 
     for line in fm.splitlines():
-        if ":" in line and not line.lstrip().startswith("#"):
-            # 半角冒号后紧跟空格是 YAML 冒号炸弹的典型来源
-            assert not re.search(r":\s+\S", line.split(":", 1)[1]), f"疑似冒号炸弹：{line[:60]}"
+        stripped = line.strip()
+        if ":" not in line or stripped.startswith("#"):
+            continue
+        value = line.split(":", 1)[1].strip()
+        # 只有「值未被双引号包裹」时，半角冒号+空格才会触发 YAML 冒号炸弹
+        if not (value.startswith('"') and value.endswith('"')):
+            assert not re.search(r":\s+\S", value), f"疑似冒号炸弹：{line[:60]}"
 
     with zipfile.ZipFile(ZIP) as z:
         names = z.namelist()
