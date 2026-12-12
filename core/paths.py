@@ -123,28 +123,39 @@ def _module_ytdlp() -> list[str] | None:
 
 
 def download_ytdlp(target_dir: Path | None = None, quiet: bool = False) -> Path | None:
-    """从官方 release 拉一份静态可执行文件（约 30MB），失败返回 None。"""
+    """拉一份 yt-dlp 静态可执行文件。官方源不通时依次试国内镜像，全失败返回 None。"""
     target_dir = target_dir or BIN_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     asset = _ytdlp_asset_name()
     dest = target_dir / exe("yt-dlp") if is_windows() else target_dir / "yt-dlp"
-    url = f"https://github.com/yt-dlp/yt-dlp/releases/latest/download/{asset}"
-    if not quiet:
-        print(f"▸ 首次使用，下载 yt-dlp（{asset}）…", flush=True)
+    tail = f"yt-dlp/yt-dlp/releases/latest/download/{asset}"
+    # 官方在前，后面是国内可达的 GitHub 反代镜像；哪个通用哪个
+    urls = [
+        f"https://github.com/{tail}",
+        f"https://ghfast.top/https://github.com/{tail}",
+        f"https://gh-proxy.com/https://github.com/{tail}",
+        f"https://ghproxy.net/https://github.com/{tail}",
+    ]
     tmp = dest.with_suffix(dest.suffix + ".part")
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "mediadock"})
-        with urllib.request.urlopen(req, timeout=180) as resp, open(tmp, "wb") as fh:
-            shutil.copyfileobj(resp, fh)
-        tmp.chmod(0o755)
-        tmp.replace(dest)
-        return dest
-    except Exception as exc:
-        tmp.unlink(missing_ok=True)
+    for url in urls:
         if not quiet:
-            print(f"⚠  yt-dlp 下载失败：{exc}", flush=True)
-            print("   可以手动装：pip install -U yt-dlp（本工具会自动用 python -m yt_dlp）", flush=True)
-        return None
+            print(f"▸ 下载 yt-dlp（{asset}）← {url.split('/')[2]}", flush=True)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "mediadock"})
+            with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+            if tmp.stat().st_size < 1024 * 1024:  # 太小说明拿到的是错误页
+                raise ValueError(f"文件异常小：{tmp.stat().st_size} bytes")
+            tmp.chmod(0o755)
+            tmp.replace(dest)
+            return dest
+        except Exception as exc:
+            tmp.unlink(missing_ok=True)
+            if not quiet:
+                print(f"  ⚠  失败（{str(exc)[:80]}），换下一个源", flush=True)
+    if not quiet:
+        print("   所有镜像都不通。手动装：pip install -U yt-dlp（工具会自动用 python -m yt_dlp）", flush=True)
+    return None
 
 
 def ytdlp_cmd(cfg: dict | None = None, auto_install: bool = True) -> list[str] | None:

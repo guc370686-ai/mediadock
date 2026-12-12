@@ -63,37 +63,64 @@ def apply_patch(repo: Path, patch_file: Path) -> tuple[bool, str]:
     return code == 0, out.strip()[:300]
 
 
+def _copy_bundled_vendor(target: Path) -> bool:
+    """优先用技能包内置的 MusicDock 源码（已打补丁），彻底免 git clone。"""
+    bundled = paths.REPO / "_vendor" / "RuiC-MusicDock"
+    if not (bundled / "musicdock" / "cli.py").exists():
+        return False
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        ignore = shutil.ignore_patterns(".git", ".venv", "__pycache__", "*.egg-info", "*.pyc")
+        shutil.copytree(bundled, target, ignore=ignore, dirs_exist_ok=True)
+        return True
+    except Exception:
+        return False
+
+
 def ensure_musicdock(cfg: dict, quiet: bool = False, force: bool = False) -> bool:
-    """把 MusicDock 装到 ~/.mediadock/vendor/RuiC-MusicDock（venv 齐全）。"""
+    """把 MusicDock 装到 ~/.mediadock/vendor/RuiC-MusicDock（venv 齐全）。
+
+    优先用包内 _vendor（已打补丁，免联网免 git）；没有才回退到 git clone。
+    """
     target = paths.musicdock_dir(cfg)
     if paths.musicdock_ready(cfg) and not force:
         if not quiet:
             print(f"✓ MusicDock：{target}")
         return True
 
-    git = shutil.which("git")
-    if not git:
-        if not quiet:
-            print("✗ 需要 git 才能装 MusicDock（音乐功能）。装了 git 再跑 setup。")
-        return False
-
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not quiet:
-            print(f"▸ 克隆 MusicDock 到 {target} …")
-        code, out = _run([git, "clone", "--quiet", paths.MUSICDOCK_REPO_URL, str(target)], timeout=600)
-        if code != 0:
+    used_bundled = False
+    if not target.exists() or force:
+        used_bundled = _copy_bundled_vendor(target)
+        if used_bundled:
             if not quiet:
-                print(f"✗ 克隆失败：{out.strip()[:200]}")
-            return False
-        code, out = _run([git, "checkout", "--quiet", paths.MUSICDOCK_PIN], cwd=target)
-        if code != 0 and not quiet:
-            print(f"⚠  没能切到锁定版本 {paths.MUSICDOCK_PIN[:8]}，继续用默认分支")
+                print("✓ 用内置 MusicDock 源码（已打补丁，无需联网克隆）")
+        else:
+            git = shutil.which("git")
+            if not git:
+                if not quiet:
+                    print("✗ 需要 git 才能装 MusicDock（音乐功能）。装了 git 再跑 setup。")
+                return False
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not quiet:
+                print(f"▸ 克隆 MusicDock 到 {target} …")
+            code, out = _run([git, "clone", "--quiet", paths.MUSICDOCK_REPO_URL, str(target)], timeout=600)
+            if code != 0:
+                if not quiet:
+                    print(f"✗ 克隆失败：{out.strip()[:200]}")
+                return False
+            code, out = _run([git, "checkout", "--quiet", paths.MUSICDOCK_PIN], cwd=target)
+            if code != 0 and not quiet:
+                print(f"⚠  没能切到锁定版本 {paths.MUSICDOCK_PIN[:8]}，继续用默认分支")
 
     patch_file = paths.REPO / "patches" / "musicdock-harden.patch"
-    ok, msg = apply_patch(target, patch_file)
-    if not quiet:
-        print("✓ 已打上 mediadock 补丁（去重守卫 + 入库容错）" if ok else f"⚠  补丁未打：{msg}")
+    if used_bundled:
+        # 内置源码已是打过补丁的版本，跳过（再打会 "patch does not apply"）
+        if not quiet:
+            print("✓ mediadock 补丁已内置")
+    else:
+        ok, msg = apply_patch(target, patch_file)
+        if not quiet:
+            print("✓ 已打上 mediadock 补丁（去重守卫 + 入库容错）" if ok else f"⚠  补丁未打：{msg}")
 
     venv_dir = target / ".venv"
     if not venv_dir.exists():
