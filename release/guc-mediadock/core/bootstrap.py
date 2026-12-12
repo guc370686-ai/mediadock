@@ -64,7 +64,21 @@ def apply_patch(repo: Path, patch_file: Path) -> tuple[bool, str]:
 
 
 def _copy_bundled_vendor(target: Path) -> bool:
-    """优先用技能包内置的 MusicDock 源码（已打补丁），彻底免 git clone。"""
+    """优先用技能包内置的 MusicDock 源码（打成 zip），彻底免 git clone。
+
+    源码压成 _vendor/musicdock-src.zip 是为了满足技能市场「最多两级目录」的限制，
+    这里解压还原成正常目录结构。兼容旧版直接放目录的形态。
+    """
+    import zipfile
+    archive = paths.REPO / "_vendor" / "musicdock-src.zip"
+    if archive.exists():
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(archive) as vz:
+                vz.extractall(target)
+            return (target / "musicdock" / "cli.py").exists()
+        except Exception:
+            return False
     bundled = paths.REPO / "_vendor" / "RuiC-MusicDock"
     if not (bundled / "musicdock" / "cli.py").exists():
         return False

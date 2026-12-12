@@ -90,13 +90,27 @@ def copy_payload() -> None:
     for dname in ["core", "patches", "docs", "bin"]:
         shutil.copytree(ROOT / dname, REL / dname, ignore=ignore)
 
-    # 内置已打补丁的 MusicDock 源码：同事 setup 时免 git clone、彻底绕开 GitHub
+    # 内置已打补丁的 MusicDock 源码。
+    # 平台只接受两级目录（根/二级/文件），所以把整个源码压成单个 zip 放进 _vendor/，
+    # 外层保持两级；setup 时由 bootstrap 解压还原，免 git clone、彻底绕开 GitHub。
     vendored = Path.home() / ".mediadock" / "vendor" / "RuiC-MusicDock"
+    (REL / "_vendor").mkdir(parents=True, exist_ok=True)
     if (vendored / "musicdock" / "cli.py").exists():
         vend_ignore = shutil.ignore_patterns(
             ".git", ".venv", "__pycache__", "*.egg-info", "*.pyc", "tests", "docs"
         )
-        shutil.copytree(vendored, REL / "_vendor" / "RuiC-MusicDock", ignore=vend_ignore)
+        with zipfile.ZipFile(REL / "_vendor" / "musicdock-src.zip", "w",
+                             zipfile.ZIP_DEFLATED, compresslevel=9) as vz:
+            for p in sorted(vendored.rglob("*")):
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(vendored)
+                parts = rel.parts
+                if any(x in parts for x in (".git", ".venv", "__pycache__", "tests", "docs")):
+                    continue
+                if any(x.endswith(".pyc") for x in parts) or any("egg-info" in x for x in parts):
+                    continue
+                vz.write(p, rel.as_posix())
     else:
         print("⚠  未找到已打补丁的 MusicDock 源码，内置 vendor 跳过（setup 将回退到 git clone）")
 
@@ -138,6 +152,9 @@ def validate() -> None:
         assert not any(n.startswith(NAME + "/") for n in names), "zip 多套了一层目录"
         assert all(not n.startswith(".git/") for n in names), "zip 里混入了 .git"
         assert all("yt-dlp" not in n for n in names), "zip 里混入了 yt-dlp 大文件"
+        # 平台硬限制：仅支持「根目录/二级目录/文件」，即任何路径最多一层斜杠
+        too_deep = [n for n in names if n.count("/") > 1]
+        assert not too_deep, f"存在三级以上目录，会被平台拒绝：{too_deep[:5]}"
 
     size = ICON.stat().st_size
     assert size <= 500 * 1024, f"图标超过 500KB：{size}"
