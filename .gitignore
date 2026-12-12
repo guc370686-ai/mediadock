@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 自动下载的二进制（体积大，不入库）
+bin/yt-dlp
+bin/yt-dlp.exe
+bin/yt-dlp_macos
+bin/yt-dlp_linux
+bin/yt-dlp_linux_aarch64
+
+# 本地状态与下载产物
+.mediadock/
+*.part
+*.ytdl
+*.log
+.DS_Store
+Thumbs.db

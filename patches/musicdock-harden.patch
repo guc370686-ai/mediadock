@@ -1,0 +1,257 @@
+diff --git a/musicdock/cli.py b/musicdock/cli.py
+index def0644..cd5cb0e 100644
+--- a/musicdock/cli.py
++++ b/musicdock/cli.py
+@@ -17,6 +17,8 @@ from .download import DownloadManager
+ from .http import make_client
+ from .library import Library
+ from .lyrics import LyricsService
++from .quality import quality_label
++from .recycle import recycle_paths, sibling_files
+ from .search import SearchService
+ from .sources import DEFAULT_KEYS
+ from .textutils import format_duration
+@@ -52,6 +54,16 @@ def build_parser() -> argparse.ArgumentParser:
+     download.add_argument(
+         "--quality", default="lossless", choices=["lossless", "best", "standard"]
+     )
++    download.add_argument(
++        "--force",
++        action="store_true",
++        help="这首已经下过也重新下（旧文件先送回收站，不留 (1) 副本）",
++    )
++    download.add_argument(
++        "--no-skip",
++        action="store_true",
++        help="本次不查重（换目录下载时用：别拿旧目录的文件冒充新目录的下载）",
++    )
+     return parser
+ 
+ 
+@@ -113,7 +125,10 @@ def main(argv: list[str] | None = None) -> int:
+         return asyncio.run(_search(args.keyword, args.sources, args.limit))
+     if args.command == "download":
+         return asyncio.run(
+-            _download(args.keyword, args.sources, args.limit, args.index, args.quality)
++            _download(
++                args.keyword, args.sources, args.limit, args.index, args.quality,
++                args.force, args.no_skip,
++            )
+         )
+     parser.print_help()
+     return 1
+@@ -166,7 +181,8 @@ async def _search(keyword: str, sources: str, limit: int) -> int:
+ 
+ 
+ async def _download(
+-    keyword: str, sources: str, limit: int, index: int, quality: str
++    keyword: str, sources: str, limit: int, index: int, quality: str,
++    force: bool = False, no_skip: bool = False,
+ ) -> int:
+     keys = [item.strip() for item in sources.split(",") if item.strip()]
+     library = Library()
+@@ -195,6 +211,24 @@ async def _download(
+             return 2
+         track = tracks[index]
+         print(f"准备下载：{track.artist_text} - {track.title}（{track.max_quality_label}）")
++
++        # ---- 去重守卫：同一「音源:歌曲ID」已经下过、且文件还在，就不再下一份 ----
++        existing = library.find_by_uid(track.uid)
++        existing_path = Path(str((existing or {}).get("path") or ""))
++        if existing and existing_path.exists() and not no_skip:
++            if not force:
++                print(f"已存在，跳过：{existing_path}")
++                print("提示：确实要重新下载就加 --force，旧文件会先进回收站。")
++                return 0
++            old_files = [existing_path, *sibling_files(existing_path)]
++            moved, ok = recycle_paths(old_files)
++            if not ok:
++                print(f"⚠  旧文件没能送进回收站：{existing_path}")
++                print("   为避免又留下一个 (1) 副本，本次已中止。手动删掉它再重试即可。")
++                return 1
++            library.delete(int(existing["id"]))
++            print(f"强制重下：旧版本 {moved} 个文件已送回收站")
++
+         jobs = manager.enqueue([track], quality)
+         job_id = jobs[0]["id"]
+         last_line = ""
+@@ -224,7 +258,7 @@ async def _download(
+             print("任务丢失。")
+             return 1
+         if job.status == "done":
+-            print(f"完成：{job.path}（{job.quality_label}）")
++            print(f"完成：{job.path}（{quality_label(job.quality) or '未知音质'}）")
+             if job.note:
+                 print(f"提示：{job.note}")
+             return 0
+diff --git a/musicdock/library.py b/musicdock/library.py
+index 8a9666b..310f2f7 100644
+--- a/musicdock/library.py
++++ b/musicdock/library.py
+@@ -86,33 +86,42 @@ class Library:
+     ) -> dict[str, Any]:
+         created_at = datetime.now().isoformat(timespec="seconds")
+         with self._connect() as conn:
+-            cursor = conn.execute(
+-                """
+-                INSERT INTO downloads
+-                (uid, source, source_id, title, artists, album, quality, ext,
+-                 path, size, duration, cover_url, provider, lyrics, created_at)
+-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+-                """,
+-                (
+-                    uid,
+-                    source,
+-                    source_id,
+-                    title,
+-                    json.dumps(artists, ensure_ascii=False),
+-                    album,
+-                    quality,
+-                    ext,
+-                    str(path),
+-                    int(size),
+-                    int(duration),
+-                    cover_url,
+-                    provider,
+-                    1 if lyrics else 0,
+-                    created_at,
+-                ),
+-            )
+-            conn.commit()
+-            item_id = int(cursor.lastrowid)
++            try:
++                cursor = conn.execute(
++                    """
++                    INSERT INTO downloads
++                    (uid, source, source_id, title, artists, album, quality, ext,
++                     path, size, duration, cover_url, provider, lyrics, created_at)
++                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
++                    """,
++                    (
++                        uid,
++                        source,
++                        source_id,
++                        title,
++                        json.dumps(artists, ensure_ascii=False),
++                        album,
++                        quality,
++                        ext,
++                        str(path),
++                        int(size),
++                        int(duration),
++                        cover_url,
++                        provider,
++                        1 if lyrics else 0,
++                        created_at,
++                    ),
++                )
++                conn.commit()
++                item_id = int(cursor.lastrowid)
++            except sqlite3.IntegrityError:
++                # 同一路径重复入库（重试/覆盖下载）不算失败，直接复用已有记录。
++                row = conn.execute(
++                    "SELECT id FROM downloads WHERE path = ?", (str(path),)
++                ).fetchone()
++                if not row:
++                    raise
++                item_id = int(row[0])
+         return self.get(item_id) or {}
+ 
+     def get(self, item_id: int) -> dict[str, Any] | None:
+@@ -120,6 +129,18 @@ class Library:
+             row = conn.execute("SELECT * FROM downloads WHERE id = ?", (item_id,)).fetchone()
+         return self._row(row)
+ 
++    def find_by_uid(self, uid: str) -> dict[str, Any] | None:
++        """按「音源:歌曲ID」找已存在的下载记录，用于「已经下过就别再下一份」的去重。"""
++        if not uid:
++            return None
++        with self._connect() as conn:
++            row = conn.execute(
++                "SELECT * FROM downloads WHERE uid = ? "
++                "ORDER BY datetime(created_at) DESC, id DESC LIMIT 1",
++                (str(uid),),
++            ).fetchone()
++        return self._row(row)
++
+     def list(self, limit: int = 200, query: str = "") -> list[dict[str, Any]]:
+         sql = "SELECT * FROM downloads"
+         params: list[Any] = []
+diff --git a/musicdock/recycle.py b/musicdock/recycle.py
+new file mode 100644
+index 0000000..00e1472
+--- /dev/null
++++ b/musicdock/recycle.py
+@@ -0,0 +1,72 @@
++# -*- coding: utf-8 -*-
++"""把文件送进 Windows 回收站（不是物理删除），供 --force 重下时清理旧版本用。
++
++非 Windows 平台退化为「不删除、返回失败」，调用方据此决定是否继续。
++"""
++from __future__ import annotations
++
++import ctypes
++import sys
++from pathlib import Path
++
++
++class _SHFILEOPSTRUCTW(ctypes.Structure):
++    _fields_ = [
++        ("hwnd", ctypes.c_void_p),
++        ("wFunc", ctypes.c_uint),
++        ("pFrom", ctypes.c_wchar_p),
++        ("pTo", ctypes.c_wchar_p),
++        ("fFlags", ctypes.c_ushort),
++        ("fAnyOperationsAborted", ctypes.c_int),
++        ("hNameMappings", ctypes.c_void_p),
++        ("lpszProgressTitle", ctypes.c_wchar_p),
++    ]
++
++
++def recycle_paths(paths: list[Path | str]) -> tuple[int, bool]:
++    """把给定文件送进回收站。
++
++    返回 (成功送走的数量, 是否全部成功)。参数可以是单个文件或列表混用；
++    不存在的路径直接忽略，不算失败。
++    """
++    flat: list[Path] = []
++    for item in paths:
++        if isinstance(item, (list, tuple, set)):
++            flat.extend(Path(p) for p in item)
++        else:
++            flat.append(Path(item))
++    flat = [p for p in flat if p.exists()]
++    if not flat:
++        return 0, True
++    if sys.platform != "win32":
++        return 0, False
++
++    FO_DELETE = 3
++    FOF_SILENT = 0x0004
++    FOF_NOCONFIRMATION = 0x0010
++    FOF_ALLOWUNDO = 0x0040
++    FOF_NOERRORUI = 0x0400
++
++    buf = "\0".join(str(p) for p in flat) + "\0\0"
++    op = _SHFILEOPSTRUCTW()
++    op.hwnd = None
++    op.wFunc = FO_DELETE
++    op.pFrom = buf
++    op.pTo = None
++    op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI
++
++    res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
++    if res != 0 or op.fAnyOperationsAborted:
++        return 0, False
++    moved = sum(1 for p in flat if not p.exists())
++    return moved, moved == len(flat)
++
++
++def sibling_files(media_path: Path) -> list[Path]:
++    """同名的伴奏文件：歌词 .lrc、封面 .jpg/.png（和音频同 stem）。"""
++    out: list[Path] = []
++    for ext in (".lrc", ".jpg", ".jpeg", ".png", ".webp"):
++        candidate = media_path.with_suffix(ext)
++        if candidate.exists():
++            out.append(candidate)
++    return out

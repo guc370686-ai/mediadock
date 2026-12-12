@@ -1,0 +1,4 @@
+# MediDock 主程序本身只用 Python 标准库，这里列的是可选增强。
+# 视频：make setup 会自动下载 yt-dlp 静态二进制；也可手动 pip install -U yt-dlp
+# 音乐：make setup 会在 ~/.mediadock/vendor 下建独立 venv 并安装 MusicDock，
+#       不需要装到当前环境，所以这里是空的。
